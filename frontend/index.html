@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Tìm Mã Hàng Theo Ảnh Mặt Cắt</title>
+  <link rel="stylesheet" href="/static/styles.css?v=3" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon">⬡</div>
+      <div>
+        <h1>Tra Cứu Mặt Cắt AI</h1>
+        <div class="subtitle" id="statusBar">Đang kết nối backend...</div>
+      </div>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="scan">📷 Tra cứu</button>
+      <button class="tab" data-tab="input">➕ Nhập liệu</button>
+      <button class="tab" data-tab="catalog">📚 Danh mục (<span id="prodCount">0</span>)</button>
+    </nav>
+  </header>
+
+  <main class="container">
+    <!-- TAB 1: SCAN / SEARCH -->
+    <section id="tab-scan" class="tab-panel active">
+      <div class="grid-2">
+        <!-- Left: Camera / Upload / Multi-profile Selector -->
+        <div class="card">
+          <div class="card-header">
+            <h2>1. Chụp hoặc chọn ảnh bản vẽ mặt cắt</h2>
+            <div class="btn-group">
+              <button id="btnStartCam" class="btn btn-primary">📷 Mở Camera</button>
+              <label class="btn btn-secondary">
+                📁 Chọn ảnh
+                <input type="file" id="scanFileInput" accept="image/*,.emf" hidden />
+              </label>
+            </div>
+          </div>
+
+          <p class="hint">
+            Mẹo: Giữ điện thoại song song với tờ giấy/màn hình. Bạn cũng có thể <strong>dán ảnh (Ctrl+V)</strong> trực tiếp từ Zalo/chụp màn hình.
+          </p>
+
+          <!-- Live Camera Viewport (Fullscreen on Mobile, Clean Box on Desktop) -->
+          <div id="cameraBox" class="camera-box hidden">
+            <div class="camera-stage">
+              <video id="videoEl" autoplay playsinline muted></video>
+              <div class="camera-guide">
+                <div class="guide-rect"></div>
+                <span class="guide-label">Căn mặt cắt vào giữa khung, giữ máy song song</span>
+              </div>
+            </div>
+            <div class="camera-controls">
+              <button id="btnStopCam" class="btn btn-secondary">✕ Đóng</button>
+              <button id="btnSnap" class="btn btn-success btn-lg">📸 Chụp ảnh</button>
+            </div>
+          </div>
+
+          <!-- Image Preview & Region Selector -->
+          <div id="previewBox" class="preview-box hidden">
+            <div class="canvas-wrap">
+              <canvas id="previewCanvas"></canvas>
+            </div>
+            <div id="regionBar" class="region-bar hidden">
+              <span class="region-title">Phát hiện nhiều mặt cắt — chạm để chọn hình cần tra:</span>
+              <div id="regionButtons" class="btn-group"></div>
+            </div>
+          </div>
+
+          <!-- Optional quick filters -->
+          <div class="filters-row">
+            <div class="field">
+              <label for="scanThickness">Chiều dày (mm) — tùy chọn</label>
+              <input type="number" step="0.01" id="scanThickness" placeholder="VD: 0.9" />
+            </div>
+            <div class="field">
+              <label for="scanDims">Kích thước đọc được — tùy chọn</label>
+              <input type="text" id="scanDims" placeholder="VD: 43, 57.5" />
+            </div>
+            <label class="checkbox-field">
+              <input type="checkbox" id="scanUseOcr" checked />
+              <span>Tự động OCR số kích thước</span>
+            </label>
+          </div>
+
+          <button id="btnSearch" class="btn btn-primary btn-block btn-lg" disabled>
+            🔍 Phân tích & Tìm mã hàng
+          </button>
+        </div>
+
+        <!-- Right: Results -->
+        <div class="card">
+          <div class="card-header">
+            <h2>2. Kết quả nhận diện</h2>
+            <span id="latencyBadge" class="badge hidden"></span>
+          </div>
+
+          <div id="resultEmpty" class="empty-state">
+            Chụp hoặc tải ảnh bản vẽ mặt cắt ở bên trái để hệ thống phân tích và đối chiếu.
+          </div>
+
+          <div id="resultLoading" class="loading-state hidden">
+            <div class="spinner"></div>
+            <div>Đang tách nét mặt cắt, đọc OCR kích thước & so khớp hình học...</div>
+          </div>
+
+          <div id="resultContent" class="hidden">
+            <div id="confidenceBanner" class="confidence-banner"></div>
+            <div id="qualityWarnings" class="warning-box hidden"></div>
+
+            <!-- Diagnostic strip: Clean mask + OCR numbers -->
+            <div class="diag-strip">
+              <div class="diag-img-box">
+                <span class="diag-label">Nét sạch AI tách được</span>
+                <img id="cleanMaskPreview" alt="Clean mask" />
+              </div>
+              <div class="diag-meta">
+                <div><strong>Tỷ lệ khung (W/H):</strong> <span id="diagAspect">-</span></div>
+                <div><strong>Số kích thước OCR:</strong> <span id="diagOcr">Không có</span></div>
+                <div class="overlay-legend">
+                  <span class="dot green"></span> Khớp trùng
+                  <span class="dot red"></span> Chỉ có ở ảnh chụp
+                  <span class="dot blue"></span> Chỉ có ở bản vẽ mẫu
+                </div>
+              </div>
+            </div>
+
+            <div id="candidatesList" class="candidates-list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: DATA INPUT & EXCEL IMPORT -->
+    <section id="tab-input" class="tab-panel">
+      <div class="grid-2">
+        <!-- Single Product Entry -->
+        <div class="card">
+          <div class="card-header">
+            <h2>Thêm / Cập nhật 1 mã hàng</h2>
+          </div>
+          <form id="productForm" class="form-stack">
+            <div class="form-row">
+              <div class="field">
+                <label>Mã hàng *</label>
+                <input type="text" id="inpCode" required placeholder="VD: 5101" />
+              </div>
+              <div class="field">
+                <label>Danh mục / Hệ nhôm</label>
+                <input type="text" id="inpCategory" placeholder="VD: Hệ 55" />
+              </div>
+            </div>
+            <div class="field">
+              <label>Tên sản phẩm</label>
+              <input type="text" id="inpName" placeholder="VD: Khung bao cửa đi" />
+            </div>
+            <div class="form-row">
+              <div class="field">
+                <label>Chiều dày (mm)</label>
+                <input type="number" step="0.01" id="inpThickness" placeholder="VD: 0.9" />
+              </div>
+              <div class="field">
+                <label>Trọng lượng (Kg/m)</label>
+                <input type="number" step="0.001" id="inpWeight" placeholder="VD: 0.669" />
+              </div>
+            </div>
+            <div class="field">
+              <label>Kích thước chuẩn (tùy chọn — AI cũng tự OCR)</label>
+              <input type="text" id="inpDims" placeholder="VD: 43, 57.5, 0.9" />
+            </div>
+            <div class="field">
+              <label>Ảnh mặt cắt (PNG, JPG, EMF) *</label>
+              <div class="btn-group">
+                <label class="btn btn-secondary">
+                  📁 Chọn ảnh từ máy
+                  <input type="file" id="inpImageFile" accept="image/*,.emf" hidden />
+                </label>
+                <button type="button" id="btnInpCam" class="btn btn-secondary">📷 Chụp ảnh</button>
+              </div>
+              <div id="inpCamBox" class="camera-box hidden" style="margin-top:8px;">
+                <div class="camera-stage">
+                  <video id="inpVideoEl" autoplay playsinline muted></video>
+                </div>
+                <div class="camera-controls">
+                  <button type="button" id="btnInpStopCam" class="btn btn-secondary">✕ Đóng</button>
+                  <button type="button" id="btnInpSnap" class="btn btn-success btn-lg">📸 Lấy ảnh này</button>
+                </div>
+              </div>
+              <img id="inpPreviewImg" class="mini-preview hidden" alt="Preview" />
+            </div>
+            <button type="submit" class="btn btn-primary btn-block btn-lg">💾 Lưu & Đánh chỉ mục ngay</button>
+          </form>
+          <div id="inpMessage" class="alert hidden"></div>
+        </div>
+
+        <!-- Batch Excel Import -->
+        <div class="card">
+          <div class="card-header">
+            <h2>Nạp hàng loạt từ Excel (.xlsx)</h2>
+          </div>
+          <p class="hint">
+            Hỗ trợ trực tiếp file định dạng <code>TÌM MÃ HÀNG THEO ẢNH.xlsx</code> có cột <strong>Mã hàng, Chiều dày, Trọng lượng (Kg/m)</strong> và ảnh mặt cắt <strong>EMF / PNG / JPG</strong> gắn trực tiếp trong các dòng Excel.
+          </p>
+          <div class="dropzone" id="excelDropzone">
+            <div class="dropzone-icon">📊</div>
+            <div>Chọn file Excel (.xlsx) để nạp toàn bộ danh mục</div>
+            <label class="btn btn-primary" style="margin-top:10px;">
+              Chọn file .xlsx
+              <input type="file" id="excelFileInput" accept=".xlsx" hidden />
+            </label>
+          </div>
+          <div id="excelResult" class="alert hidden"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: CATALOG & HISTORY -->
+    <section id="tab-catalog" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <h2>Danh mục mặt cắt đã lập chỉ mục</h2>
+          <div class="btn-group">
+            <input type="text" id="catalogSearch" class="search-input" placeholder="Tìm theo mã hàng..." />
+            <button id="btnRefreshCatalog" class="btn btn-secondary">🔄 Tải lại</button>
+          </div>
+        </div>
+        <div id="catalogGrid" class="catalog-grid"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js?v=3"></script>
+</body>
+</html>
