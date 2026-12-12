@@ -26,4 +26,4 @@ RUN mkdir -p /app/data/catalog /app/data/uploads /app/data/overlays /app/data/mo
 
 EXPOSE 7860
 
-CMD ["uvicorn", "backend.main:app", "--host", "0.0.0.0", "--port", "7860"]
+CMD ["sh", "-c", "uvicorn backend.main:app --host 0.0.0.0 --port ${PORT:-7860} --workers 1"]
