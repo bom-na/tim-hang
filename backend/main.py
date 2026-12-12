@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 
 from .config import BASE_DIR, CATALOG_DIR, FRONTEND_DIR, OVERLAY_DIR, UPLOAD_DIR
 from .cv_pipeline import detect_profile_regions, get_runtime_info
@@ -91,9 +92,9 @@ def health():
 @app.post("/api/detect-regions")
 async def api_detect_regions(image: UploadFile = File(...)):
     raw = await image.read()
-    bgr, _ = _decode_upload_image(raw, image.filename or "")
+    bgr, _ = await run_in_threadpool(_decode_upload_image, raw, image.filename or "")
     h, w = bgr.shape[:2]
-    regions = detect_profile_regions(bgr)
+    regions = await run_in_threadpool(detect_profile_regions, bgr)
     return {"width": w, "height": h, "regions": regions}
 
 
@@ -109,7 +110,7 @@ async def api_scan(
     use_ocr: bool = Form(True),
 ):
     raw = await image.read()
-    bgr, _ = _decode_upload_image(raw, image.filename or "")
+    bgr, _ = await run_in_threadpool(_decode_upload_image, raw, image.filename or "")
     h, w = bgr.shape[:2]
 
     if crop_x is not None and crop_y is not None and crop_w is not None and crop_h is not None:
@@ -120,11 +121,12 @@ async def api_scan(
         bgr = bgr[y1:y2, x1:x2]
 
     dims = _parse_dims_str(manual_dims)
-    res = matcher.search_profile(
-        query_bgr=bgr,
-        thickness_input=thickness_mm,
-        manual_dims=dims,
-        use_ocr=use_ocr,
+    res = await run_in_threadpool(
+        matcher.search_profile,
+        bgr,
+        thickness_mm,
+        dims,
+        use_ocr,
     )
     return res
 
@@ -185,20 +187,21 @@ async def api_upsert_product(
     if not code.strip():
         raise HTTPException(status_code=400, detail="Vui lòng nhập Mã hàng.")
     raw = await image.read()
-    full_bgr, clean_bgr = _decode_upload_image(raw, image.filename or "")
+    full_bgr, clean_bgr = await run_in_threadpool(_decode_upload_image, raw, image.filename or "")
     dims = _parse_dims_str(manual_dims)
 
-    res = matcher.index_product_from_bgr(
-        code=code.strip(),
-        full_bgr=full_bgr,
-        clean_bgr=clean_bgr,
-        name=name,
-        category=category,
-        thickness_mm=thickness_mm,
-        weight_kg_m=weight_kg_m,
-        manual_dimensions=dims,
-        notes=notes,
-        run_ocr=run_ocr,
+    res = await run_in_threadpool(
+        matcher.index_product_from_bgr,
+        code.strip(),
+        full_bgr,
+        clean_bgr,
+        name,
+        category,
+        thickness_mm,
+        weight_kg_m,
+        dims,
+        notes,
+        run_ocr,
     )
     return {"status": "saved", "product": res}
 
@@ -217,5 +220,5 @@ async def api_import_excel(file: UploadFile = File(...), run_ocr: bool = Form(Tr
     if not (file.filename or "").lower().endswith(".xlsx"):
         raise HTTPException(status_code=400, detail="Chỉ hỗ trợ file Excel .xlsx")
     raw = await file.read()
-    report = import_excel_bytes(raw, matcher, run_ocr=run_ocr)
+    report = await run_in_threadpool(import_excel_bytes, raw, matcher, run_ocr)
     return report
