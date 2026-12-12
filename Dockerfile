@@ -6,16 +6,15 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     OMP_NUM_THREADS=1 \
     OPENBLAS_NUM_THREADS=1 \
     MKL_NUM_THREADS=1 \
-    NUMEXPR_NUM_THREADS=1 \
-    ORT_DISABLE_ALL_LOGGING=1
+    OCR_BACKEND=tesseract
 
 WORKDIR /app
 
-# System libs required by OpenCV & ONNX Runtime
+# System libs for OpenCV + ultra-low-RAM Tesseract OCR (keeps container <120MB RAM on Render Free 512MB)
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libgl1 \
     libglib2.0-0 \
-    libgomp1 \
+    tesseract-ocr \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements.txt .
@@ -25,7 +24,7 @@ COPY backend/ ./backend/
 COPY frontend/ ./frontend/
 COPY ["TÌM MÃ HÀNG THEO ẢNH.xlsx", "./"]
 
-# Hugging Face Spaces runs as non-root user (uid 1000) -> ensure writable data/ & cache dirs
+# Ensure writable data/ & tmp dirs for both Render and Hugging Face Spaces
 RUN mkdir -p /app/data/catalog /app/data/uploads /app/data/overlays /app/data/models \
     && chmod -R 777 /app/data /tmp
 
