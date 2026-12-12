@@ -15,7 +15,8 @@ def _get_ocr():
     try:
         from rapidocr_onnxruntime import RapidOCR
 
-        _OCR_ENGINE = RapidOCR()
+        # Single-thread ONNX Runtime prevents 64-core host memory spikes inside 512MB containers
+        _OCR_ENGINE = RapidOCR(intra_op_num_threads=1, inter_op_num_threads=1, use_cls=False)
     except Exception:
         _OCR_INIT_FAILED = True
         _OCR_ENGINE = None
@@ -57,15 +58,14 @@ def extract_dimensions(bgr_img: np.ndarray) -> List[float]:
     if ocr is None or bgr_img is None or bgr_img.size == 0:
         return []
 
-    # Upscale small images slightly for sharper digit recognition
+    # Keep OCR input compact (max 640px) for fast & low-RAM inference on cloud free tiers
     h, w = bgr_img.shape[:2]
-    scale = 1.0
-    if max(h, w) < 600:
-        scale = 600.0 / max(h, w)
-        img = cv2.resize(bgr_img, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_CUBIC)
-    elif max(h, w) > 1400:
-        scale = 1400.0 / max(h, w)
+    if max(h, w) > 640:
+        scale = 640.0 / max(h, w)
         img = cv2.resize(bgr_img, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
+    elif max(h, w) < 360:
+        scale = 360.0 / max(h, w)
+        img = cv2.resize(bgr_img, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_CUBIC)
     else:
         img = bgr_img
 

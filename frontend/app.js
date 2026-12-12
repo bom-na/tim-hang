@@ -253,7 +253,17 @@ btnSearch.addEventListener("click", async () => {
 
   try {
     const res = await fetch("/api/scan", { method: "POST", body: fd });
-    const data = await res.json();
+    const rawText = await res.text();
+    let data = null;
+    try {
+      data = JSON.parse(rawText);
+    } catch (_) {
+      throw new Error(
+        res.status === 502 || res.status === 503
+          ? "Server đang khởi động lại (HTTP " + res.status + "), hãy đợi 10 giây rồi bấm Tìm lại."
+          : "Server trả về phản hồi không hợp lệ (HTTP " + res.status + ")."
+      );
+    }
     if (!res.ok) throw new Error(data.detail || "Lỗi xử lý");
     renderScanResults(data);
   } catch (err) {
